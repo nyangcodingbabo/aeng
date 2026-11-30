@@ -1,0 +1,1331 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14111e">
+  <meta name="description" content="귀여운 벌레가 되어 쫓아오는 손바닥을 피해 살아남는 웹 게임">
+  <title>앵. — 모기 생존 게임</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #14111e;
+      --border: #37304a;
+      --ink: #faf7ff;
+      --muted: #c4b9d6;
+      --subtle: #a79bbd;
+      --lime: #d8fa70;
+      font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-width: 280px; }
+    button { font: inherit; }
+    p, h1, h2, dl, dd { margin: 0; }
+
+    .game {
+      width: min(100%, 1376px);
+      min-height: 100vh;
+      min-height: 100dvh;
+      margin-inline: auto;
+      display: grid;
+      grid-template-rows: auto minmax(460px, 1fr) auto;
+      gap: 18px;
+      padding: max(22px, env(safe-area-inset-top)) max(38px, env(safe-area-inset-right))
+        max(18px, env(safe-area-inset-bottom)) max(38px, env(safe-area-inset-left));
+    }
+
+    .game-header {
+      display: flex;
+      min-width: 0;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-size: 1.625rem;
+      letter-spacing: -0.08em;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      border: 1px solid #443659;
+      background: #282038;
+    }
+
+    .brand-mark canvas { width: 38px; height: 38px; }
+    .brand-period { color: var(--lime); }
+
+    .scores {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      flex: 0 1 auto;
+      margin-inline-start: auto;
+    }
+
+    .score {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 46px;
+      padding: 0 13px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #211a2d;
+    }
+
+    .score-best { border-color: #42394e; background: #272033; }
+    .score dt, .controls { color: var(--muted); font-size: 0.875rem; font-weight: 650; }
+    .score dt { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+
+    .score dd, .result-scores dd {
+      white-space: nowrap;
+      font-family: "Geist Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.055em;
+    }
+
+    .score dd { min-width: 5.2ch; text-align: right; font-size: 1.125rem; }
+    .score-best dd { color: var(--lime); }
+    .unit {
+      margin-inline-start: 0.3em;
+      font-family: system-ui, sans-serif;
+      font-size: 0.67em;
+      letter-spacing: 0;
+      font-weight: 600;
+      opacity: 0.85;
+    }
+
+    .timer-icon, .medal-icon {
+      position: relative;
+      display: inline-block;
+      flex: none;
+      width: 14px;
+      height: 14px;
+    }
+
+    .timer-icon { border: 1.5px solid #aa9cc2; border-radius: 50%; }
+    .timer-icon::after {
+      content: "";
+      position: absolute;
+      width: 3px;
+      height: 4px;
+      left: 5px;
+      top: 2px;
+      border-left: 1.5px solid #aa9cc2;
+      border-bottom: 1.5px solid #aa9cc2;
+    }
+
+    .medal-icon {
+      background: #d8fa70;
+      clip-path: polygon(50% 0, 64% 33%, 100% 38%, 73% 63%, 80% 100%, 50% 81%, 20% 100%, 27% 63%, 0 38%, 36% 33%);
+    }
+
+    .pause-toggle {
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      gap: 4px;
+      width: 44px;
+      min-height: 44px;
+      flex: none;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #272033;
+      color: var(--ink);
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .pause-toggle span {
+      display: block;
+      width: 17px;
+      height: 2px;
+      border-radius: 2px;
+      background: currentColor;
+    }
+
+    .pause-toggle[aria-expanded="true"] { border-color: var(--lime); color: var(--lime); }
+
+    .arena {
+      overflow: hidden;
+      isolation: isolate;
+      position: relative;
+      display: grid;
+      place-items: center;
+      border: 1px solid #54456b;
+      border-radius: 22px;
+      background: #20182d;
+      box-shadow: 0 12px 36px #0c0914a1, inset 0 0 0 1px #9a79bc1c;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #game-canvas {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+
+    .arena[data-state="playing"], .arena[data-state="playing"] #game-canvas { touch-action: none; }
+
+    @media (any-pointer: fine) {
+      .arena[data-state="playing"], .arena[data-state="playing"] #game-canvas { cursor: none; }
+    }
+
+    .corner {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      opacity: 0.65;
+      border: 1px solid #a28cba;
+      pointer-events: none;
+    }
+
+    .corner-tl { top: 13px; left: 13px; border-right: 0; border-bottom: 0; border-radius: 5px 0 0 0; }
+    .corner-tr { top: 13px; right: 13px; border-left: 0; border-bottom: 0; border-radius: 0 5px 0 0; }
+    .corner-bl { bottom: 13px; left: 13px; border-right: 0; border-top: 0; border-radius: 0 0 0 5px; }
+    .corner-br { bottom: 13px; right: 13px; border-left: 0; border-top: 0; border-radius: 0 0 5px 0; }
+
+    .intro {
+      z-index: 1;
+      justify-self: start;
+      width: 44%;
+      display: grid;
+      justify-items: start;
+      gap: clamp(22px, 4.6vh, 40px);
+      margin-inline-start: 8.2%;
+    }
+
+    .game-type {
+      color: #d6c4ec;
+      font-size: 0.875rem;
+      font-weight: 750;
+      display: flex;
+      gap: 9px;
+      align-items: center;
+    }
+
+    .game-type::before { content: ""; width: 16px; height: 1px; background: #b99ad9; }
+
+    .intro h1 {
+      font-size: clamp(6.1rem, 14vw, 11.5rem);
+      line-height: 1.03;
+      margin: -0.025em 0 0.045em -0.05em;
+      color: var(--lime);
+      font-weight: 950;
+      letter-spacing: -0.12em;
+      text-shadow: 0 0.055em #829747, 0 0.09em #0c0b13, 0 0.12em 0.25em #07060cd1;
+    }
+
+    .intro h1 span { color: #e4ff93; }
+    .intro-lead { font-size: clamp(1.18rem, 2.35vw, 1.75rem); font-weight: 850; letter-spacing: -0.055em; }
+    .intro-description { margin-top: 6px; color: var(--muted); font-size: 1rem; line-height: 1.55; letter-spacing: -0.035em; }
+
+    .bug-picker {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 14px 0 0;
+      padding: 0;
+      border: 0;
+    }
+
+    .bug-picker label { position: relative; cursor: pointer; }
+    .bug-picker input { position: absolute; opacity: 0; }
+
+    .bug-picker span {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 4px 9px;
+      border: 1px solid #655176;
+      border-radius: 8px;
+      background: #21192f;
+      font-size: 0.875rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .bug-picker span::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f6bfea;
+    }
+
+    .bug-picker input[value="fly"] + span::before { background: #a4ecde; }
+    .bug-picker input[value="gnat"] + span::before { background: #ffd68f; }
+    .bug-picker input:checked + span { border-color: var(--lime); background: #3b2f48; }
+    .bug-picker input:focus-visible + span, .pause-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+    .action {
+      min-width: 184px;
+      min-height: 54px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 11px 24px;
+      border-radius: 10px;
+      border: 1px solid #efffbf;
+      background: var(--lime);
+      color: #272e14;
+      box-shadow: 0 4px #819645, 0 7px 18px #0e0d19a6;
+      font-size: 1.0625rem;
+      font-weight: 850;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    @media (hover: hover) {
+      .action:hover { background: #e6ff98; }
+    }
+
+    .action:active { transform: translateY(3px); box-shadow: 0 1px #819645; }
+    .action:focus-visible { outline: 2px solid #fff; outline-offset: 5px; }
+    .play-icon { width: 12px; height: 14px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+
+    .result-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      background: #140f20bb;
+      padding: 14px;
+    }
+
+    .result-card {
+      width: min(100%, 420px);
+      padding: clamp(16px, 5vh, 42px) clamp(13px, 5vw, 34px);
+      display: grid;
+      justify-items: center;
+      gap: 16px;
+      background: #282035;
+      border: 1px solid #6c5788;
+      border-radius: 18px;
+      box-shadow: 0 12px 44px #0d0819ae;
+      text-align: center;
+    }
+
+    .result-card h2 { font-size: clamp(1.65rem, 6vw, 2.55rem); letter-spacing: -0.07em; line-height: 1.12; outline: 0; }
+    .record-label { display: flex; gap: 6px; align-items: center; color: var(--lime); font-size: 0.875rem; font-weight: 760; }
+    .result-note { color: var(--muted); font-size: 0.875rem; line-height: 1.5; word-break: keep-all; }
+    .result-scores { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .result-scores div { background: #1e172a; border: 1px solid var(--border); border-radius: 9px; padding: 10px 3px; }
+    .result-scores dt { color: var(--muted); font-size: 0.875rem; font-weight: 650; }
+    .result-scores dd { margin-top: 3px; font-size: clamp(1.125rem, 5.2vw, 1.65rem); }
+    .result-scores div:last-child dd { color: var(--lime); }
+    .result-card .action { width: 100%; }
+
+    .pause-home, .pause-home:hover {
+      border-color: #75608f;
+      background: #3b2e4c;
+      color: var(--ink);
+      box-shadow: 0 4px #171122;
+    }
+
+    .pause-home:active { box-shadow: 0 1px #171122; }
+
+    @media (any-hover: hover) {
+      .pause-toggle:hover { background: #3b2e4c; }
+      .bug-picker label:hover span { background: #3b2f48; }
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      min-height: 26px;
+      line-height: 1.4;
+    }
+
+    .control { display: flex; align-items: center; gap: 7px; }
+    .control-divider { height: 14px; width: 1px; background: #4d405f; }
+    .mouse-icon, .touch-icon {
+      position: relative;
+      display: inline-block;
+      width: 12px;
+      height: 16px;
+      border: 1.5px solid var(--subtle);
+    }
+
+    .mouse-icon { border-radius: 7px; }
+    .mouse-icon::after {
+      content: "";
+      position: absolute;
+      width: 1.5px;
+      height: 4px;
+      left: 4px;
+      top: 2px;
+      background: var(--subtle);
+      border-radius: 2px;
+    }
+
+    .touch-icon { border-radius: 3px; }
+    .touch-icon::after {
+      content: "";
+      position: absolute;
+      width: 3px;
+      height: 1px;
+      left: 3px;
+      bottom: 2px;
+      background: var(--subtle);
+    }
+
+    noscript { z-index: 3; padding: 12px; background: var(--page); }
+
+    @media (max-width: 700px) and (min-height: 461px) {
+      .game {
+        grid-template-rows: auto minmax(420px, 1fr) auto;
+        gap: 12px;
+        padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+          max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      }
+
+      .game-header { gap: 7px; }
+      .brand { gap: 6px; font-size: 1.375rem; }
+      .brand-mark { width: 32px; height: 32px; border-radius: 8px; }
+      .brand-mark canvas { width: 30px; height: 30px; }
+      .scores { gap: 5px; }
+      .score { min-height: 49px; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px; padding: 2px 9px; }
+      .score dt { gap: 4px; }
+      .score dd { font-size: 1rem; text-align: left; }
+      .timer-icon, .medal-icon { width: 11px; height: 11px; }
+      .timer-icon::after { left: 3px; top: 1px; }
+      .arena { border-radius: 16px; }
+      .intro {
+        width: 100%;
+        height: 100%;
+        padding: clamp(18px, 4.2vh, 40px) 10px clamp(24px, 5vh, 40px);
+        margin: 0;
+        grid-template-rows: auto 1fr auto;
+        justify-items: center;
+        text-align: center;
+        gap: 0;
+      }
+
+      .game-type { justify-content: center; }
+      .game-type::before { display: none; }
+      .intro h1 { font-size: clamp(4.15rem, 12vh, 6.6rem); margin: -0.035em 0 0 -0.08em; line-height: 1.04; }
+      .intro-lead { margin-top: 5px; }
+      .intro-description { margin-top: 2px; }
+      .intro .action { grid-row: 3; width: min(78%, 260px); }
+      .controls { min-height: 27px; }
+      .bug-picker { justify-content: center; margin-top: 8px; }
+    }
+
+    @media (max-width: 700px) and (min-height: 461px) and (max-height: 650px) {
+      .intro { padding-top: 14px; }
+      .intro h1 { font-size: 3.65rem; }
+    }
+
+    @media (max-width: 355px) {
+      .brand-mark { display: none; }
+      .score { padding-inline: 7px; }
+      .score dd { font-size: 0.9375rem; }
+    }
+
+    @media (max-height: 460px) {
+      .game {
+        grid-template-rows: auto minmax(210px, 1fr) auto;
+        gap: 6px;
+        padding: max(5px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+          max(5px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      }
+
+      .brand { font-size: 1.25rem; }
+      .brand-mark { width: 30px; height: 30px; }
+      .brand-mark canvas { width: 28px; height: 28px; }
+      .score { min-height: 35px; gap: 7px; padding-inline: 6px; }
+      .score dd { font-size: 0.9375rem; }
+      .arena { border-radius: 13px; }
+      .intro { width: 52%; gap: 10px; margin-inline-start: 6%; }
+      .intro h1 { font-size: clamp(2.65rem, 16vh, 4.75rem); }
+      .intro-lead { font-size: 1.0625rem; }
+      .intro-description { margin-top: 2px; font-size: 0.875rem; }
+      .action { min-height: 42px; min-width: 125px; padding: 6px 12px; }
+      .result-card { padding: 9px 12px; gap: 5px; }
+      .result-scores div { padding: 3px; }
+      .result-scores dd { margin-top: 0; }
+      .bug-picker { margin-top: 6px; }
+      .bug-picker span { min-height: 30px; }
+    }
+
+    @media (pointer: coarse) {
+      .control-touch { order: -1; }
+      .control-divider { order: 0; }
+      .control-mouse { order: 1; }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="game">
+    <header class="game-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <canvas id="brand-icon" width="76" height="76"></canvas>
+        </span>
+        <span>앵<span class="brand-period">.</span></span>
+      </div>
+
+      <dl class="scores">
+        <div class="score score-current">
+          <dt><span class="timer-icon" aria-hidden="true"></span>피한 시간</dt>
+          <dd><span id="clock">0.00</span><span class="unit">초</span></dd>
+        </div>
+        <div class="score score-best">
+          <dt><span class="medal-icon" aria-hidden="true"></span>최고 기록</dt>
+          <dd><span id="best">0.00</span><span class="unit">초</span></dd>
+        </div>
+      </dl>
+
+      <button class="pause-toggle" id="pause-toggle" type="button"
+        aria-label="일시정지" aria-controls="pause-panel" aria-expanded="false" hidden>
+        <span></span><span></span><span></span>
+      </button>
+    </header>
+
+    <section class="arena" id="arena" data-state="ready" aria-label="게임 영역" aria-describedby="controls">
+      <canvas id="game-canvas" aria-label="캐릭터와 손바닥이 움직이는 게임 화면" tabindex="-1"></canvas>
+      <div class="corner corner-tl" aria-hidden="true"></div>
+      <div class="corner corner-tr" aria-hidden="true"></div>
+      <div class="corner corner-bl" aria-hidden="true"></div>
+      <div class="corner corner-br" aria-hidden="true"></div>
+
+      <div class="intro" id="intro">
+        <div class="intro-copy">
+          <p class="game-type">모기 생존 게임</p>
+          <h1>앵<span>.</span></h1>
+          <p class="intro-lead">손바닥이 쫓아온다!</p>
+          <p class="intro-description">캐릭터를 움직여 최대한 오래 살아남으세요.</p>
+          <fieldset class="bug-picker" aria-label="캐릭터 선택">
+            <label><input type="radio" name="bug" value="mosquito" checked><span>모기</span></label>
+            <label><input type="radio" name="bug" value="fly"><span>파리</span></label>
+            <label><input type="radio" name="bug" value="gnat"><span>날파리</span></label>
+          </fieldset>
+        </div>
+
+        <button class="action" id="start" type="button">
+          <span class="play-icon" aria-hidden="true"></span>게임 시작
+        </button>
+      </div>
+
+      <div class="result-layer" id="pause-panel" hidden>
+        <section class="result-card" aria-labelledby="pause-title">
+          <h2 id="pause-title">일시정지</h2>
+          <button class="action" id="resume" type="button">이어하기</button>
+          <button class="action pause-home" id="return-home" type="button">처음 화면</button>
+        </section>
+      </div>
+
+      <div class="result-layer" id="result" hidden>
+        <section class="result-card" aria-labelledby="result-title">
+          <p class="record-label" id="new-best" hidden>
+            <span class="medal-icon" aria-hidden="true"></span>새 최고 기록
+          </p>
+          <h2 id="result-title" tabindex="-1">잡혔어요!</h2>
+          <p class="result-note" id="result-note" hidden></p>
+          <dl class="result-scores">
+            <div>
+              <dt>이번 생존 시간</dt>
+              <dd><span id="final-time">0.00</span><span class="unit">초</span></dd>
+            </div>
+            <div>
+              <dt>개인 최고 기록</dt>
+              <dd><span id="final-best">0.00</span><span class="unit">초</span></dd>
+            </div>
+          </dl>
+          <button class="action" id="restart" type="button">
+            <span class="play-icon" aria-hidden="true"></span>다시 시작
+          </button>
+        </section>
+      </div>
+
+      <noscript>게임을 시작하려면 브라우저에서 자바스크립트를 켜 주세요.</noscript>
+    </section>
+
+    <footer class="controls" id="controls" aria-label="조작 방법">
+      <span class="control control-mouse"><span class="mouse-icon" aria-hidden="true"></span>마우스로 이동</span>
+      <span class="control-divider" aria-hidden="true"></span>
+      <span class="control control-touch"><span class="touch-icon" aria-hidden="true"></span>터치 후 드래그</span>
+    </footer>
+  </main>
+
+  <script>
+    "use strict";
+
+    // 난이도 설정. 속도와 크기는 600 × 600 게임 영역을 기준으로 합니다.
+    const SETTINGS = {
+      mosquito: {
+        speed: 350,
+        radius: 11,
+        touchOffset: 54,
+      },
+      hands: {
+        size: 0.595, // 기존 손바닥 크기의 70%
+        initialSpeed: 112,
+        speedGain: 2.15,
+        maxSpeed: 315,
+        speedVariation: 0.07,
+        spawnDistance: 205,
+        spawnGap: 0.3,
+        countByTime: [
+          [0, 1],
+          [10, 2],
+          [20, 3],
+          [30, 4],
+          [40, 5],
+          [50, 6],
+          [60, 7],
+          [70, 8],
+        ],
+      },
+    };
+
+    // 캐릭터, 손바닥과 배경을 그립니다.
+    const Art = (() => {
+      const handShape = new Path2D(
+        "M -23 46 Q -26 26 -35 14 " +
+        "L -47 -6 C -53 -15 -45 -25 -37 -20 L -25 -9 " +
+        "L -30 -43 C -32 -55 -19 -58 -16 -48 L -10 -26 " +
+        "L -12 -61 C -13 -73 2 -76 5 -64 L 9 -28 " +
+        "L 14 -59 C 16 -71 30 -68 30 -57 L 27 -23 " +
+        "L 34 -43 C 38 -53 50 -49 48 -38 L 41 -2 " +
+        "C 38 17 29 24 26 46 Q 3 54 -23 46 Z"
+      );
+      const handOutline = 3;
+
+      function oval(ctx, x, y, radiusX, radiusY, angle, fill, stroke, width = 2) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, radiusX, radiusY, angle, 0, 2 * Math.PI);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        if (stroke) {
+          ctx.lineWidth = width;
+          ctx.strokeStyle = stroke;
+          ctx.stroke();
+        }
+      }
+
+      function mark(ctx, path, color, width) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke(new Path2D(path));
+      }
+
+      function drawHand(ctx, x, y, angle, size) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.scale(size, size);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        const color = ctx.createLinearGradient(-38, -60, 40, 47);
+        color.addColorStop(0, "#ffe0ac");
+        color.addColorStop(0.46, "#ffbd94");
+        color.addColorStop(1, "#e97e78");
+        ctx.fillStyle = color;
+        ctx.fill(handShape);
+        ctx.strokeStyle = "#46253d";
+        ctx.lineWidth = handOutline;
+        ctx.stroke(handShape);
+
+        ctx.save();
+        ctx.clip(handShape);
+        ctx.fillStyle = "#a73c571d";
+        ctx.fill(new Path2D("M 50 -25 Q 35 29 20 32 Q 0 41 -26 30 L -23 54 H 58 Z"));
+        mark(ctx, "M -42 -11 Q -35 -12 -27 -2 M -24 -43 L -22 -33 M -5 -64 L -3 -53 M 22 -60 L 21 -47 M 41 -40 L 39 -31", "#ffedc6ba", 3);
+        mark(ctx, "M -32 -4 Q -14 1 -11 16 M -21 -7 Q -5 -16 13 -8 M -10 22 Q 5 29 18 17", "#a95163", 2);
+        oval(ctx, 10, 6, 10, 5, -0.35, "#ffcf9f80");
+
+        for (const [dotX, dotY, radius] of [[-16, 29, 1.4], [-12, 33, 1], [-7, 30, 1], [23, 12, 1.2], [26, 9, 0.9]]) {
+          oval(ctx, dotX, dotY, radius, radius, 0, "#b856677d");
+        }
+
+        ctx.restore();
+        ctx.restore();
+      }
+
+      const bugStyles = {
+        mosquito: {
+          outline: "#584563", top: "#fbe4ff", base: "#ceaeea",
+          wing: "#c2e9ff", backWing: "#b8b3f1", blush: "#f49dc1",
+          abdomen: [-18, 5, 25, 12, -0.24], wingSize: 1,
+        },
+        fly: {
+          outline: "#365969", top: "#dbfff3", base: "#83d4c9",
+          wing: "#e1f5ff", backWing: "#9cccf0", blush: "#f3b6c5",
+          abdomen: [-15, 4, 22, 15, -0.17], wingSize: 0.9,
+        },
+        gnat: {
+          outline: "#76533f", top: "#fff1bd", base: "#f9bb88",
+          wing: "#fff5d7", backWing: "#eebada", blush: "#f3958b",
+          abdomen: [-14, 5, 19, 12, -0.19], wingSize: 0.76,
+        },
+      };
+
+      const wingShape = new Path2D("M 3 3 C -12 10 -43 2 -43 -17 C -43 -36 -16 -38 3 3 Z");
+
+      function wing(ctx, angle, size, fill, outline) {
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.scale(size, size);
+        ctx.fillStyle = fill;
+        ctx.fill(wingShape);
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.3;
+        ctx.stroke(wingShape);
+        mark(ctx, "M -32 -21 Q -24 -22 -15 -14", "#ffffffe0", 2.2);
+        ctx.restore();
+      }
+
+      function drawMosquito(ctx, x, y, angle, size, flutter, kind = "mosquito") {
+        const bug = bugStyles[kind] ?? bugStyles.mosquito;
+        const { outline } = bug;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.scale(size, size);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        wing(ctx, 0.95 - flutter * 0.17, bug.wingSize, bug.backWing, outline);
+        wing(ctx, 0.08 + flutter * 0.18, bug.wingSize, bug.wing, outline);
+        mark(ctx, "M -15 11 Q -18 23 -27 22 M 0 12 Q 0 25 10 26", outline, 2.1);
+
+        const body = ctx.createLinearGradient(0, -16, 0, 19);
+        body.addColorStop(0, bug.top);
+        body.addColorStop(1, bug.base);
+        oval(ctx, ...bug.abdomen, body, outline, 2.6);
+
+        if (kind === "mosquito") {
+          mark(ctx, "M -31 1 Q -30 7 -26 11 M -23 -2 Q -23 5 -18 9", "#ae83c0", 2.1);
+          mark(ctx, "M 28 3 Q 38 4 48 0", outline, 2.2);
+        }
+
+        mark(ctx, "M 5 -10 Q 1 -22 -6 -21 M 17 -10 Q 20 -22 27 -20", outline, 2.3);
+        oval(ctx, -6, -21, 2.6, 2.6, 0, bug.base, outline, 1.4);
+        oval(ctx, 27, -20, 2.6, 2.6, 0, bug.base, outline, 1.4);
+        oval(ctx, 0, 2, 14, 13, 0, body, outline, 2.4);
+        oval(ctx, 14, 0, 16, 14.5, 0, body, outline, 2.5);
+        oval(ctx, 11, -7, 5.8, 3.1, -0.28, "#ffffff86");
+
+        for (const eyeX of [11, 23]) {
+          oval(ctx, eyeX, -2, 5.6, 6.6, 0, "#fffaf8", outline, 1.5);
+          oval(ctx, eyeX + 1.25, -1.3, 3.2, 4.25, 0, "#3f334d");
+          oval(ctx, eyeX + 0.45, -3.05, 1.45, 1.45, 0, "#ffffff");
+        }
+
+        oval(ctx, 7, 6.7, 3.2, 1.8, 0.09, bug.blush);
+        oval(ctx, 24, 6.8, 3.1, 1.7, -0.12, bug.blush);
+        ctx.restore();
+      }
+
+      function random(seed) {
+        let state = seed;
+        return () => {
+          state = (1664525 * state + 1013904223) >>> 0;
+          return state / 4294967296;
+        };
+      }
+
+      function drawBackground(ctx, width, height, intro) {
+        const color = ctx.createLinearGradient(0, 0, width * 0.78, height);
+        color.addColorStop(0, "#251b34");
+        color.addColorStop(0.55, intro ? "#2b203b" : "#21192f");
+        color.addColorStop(1, "#181221");
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, width, height);
+
+        const glowX = width * (intro && width > height ? 0.72 : 0.53);
+        const glow = ctx.createRadialGradient(
+          glowX, height * 0.5, 0,
+          glowX, height * 0.5, Math.max(width, height) * 0.62
+        );
+        glow.addColorStop(0, intro ? "#67427685" : "#59416c45");
+        glow.addColorStop(1, "#35254200");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, width, height);
+
+        const rnd = random(77);
+        for (let y = 17; y < height; y += 22) {
+          for (let x = 17; x < width; x += 22) {
+            ctx.fillStyle = rnd() > 0.94 ? "#c393e556" : "#ae89d326";
+            ctx.fillRect(x, y, 1.35, 1.35);
+          }
+        }
+      }
+
+      function sparkle(ctx, x, y, size, color) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(size, size);
+        ctx.fillStyle = color;
+        ctx.fill(new Path2D("M 0 -1 Q 0.13 -0.17 0.76 0 Q 0.13 0.17 0 1 Q -0.13 0.17 -0.76 0 Q -0.13 -0.17 0 -1 Z"));
+        ctx.restore();
+      }
+
+      function drawIntro(ctx, width, height, stacked, seconds, kind) {
+        const size = stacked
+          ? Math.min(width / 365, height / 690, 1.5)
+          : Math.min(width / 830, height / 475, 1.62);
+        const x = stacked ? width * 0.51 : width * 0.735;
+        const y = stacked ? height * 0.64 : height * 0.51;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(size, size);
+
+        const haze = ctx.createRadialGradient(5, 10, 0, 5, 10, 200);
+        haze.addColorStop(0, "#ae77a649");
+        haze.addColorStop(1, "#ae77a600");
+        oval(ctx, 0, 0, 200, 170, -0.3, haze);
+        oval(ctx, 0, 1, 132, 104, -0.57, "#5a43642e", "#cba4e04b", 1.15);
+        ctx.setLineDash([3, 7]);
+        oval(ctx, 0, 1, 155, 118, -0.57, "#0000", "#d9b1ea49", 1.15);
+        ctx.setLineDash([]);
+        ctx.lineCap = "round";
+        mark(ctx, "M -126 63 C -153 81 -112 109 -70 92 Q -52 85 -41 74", "#d3a5e4a0", 1.6);
+        mark(ctx, "M -151 33 L -124 20 M -144 47 L -109 29 M 109 -118 L 126 -136 M 119 -102 L 148 -121", "#b78bcea0", 1.7);
+        sparkle(ctx, -108, -66, 14, "#e6fba4");
+        sparkle(ctx, 128, 56, 15, "#d8b5ed");
+        sparkle(ctx, 112, 80, 7, "#f6ccbc");
+        sparkle(ctx, -69, -101, 7, "#dfc5fa");
+        sparkle(ctx, -31, 101, 6, "#d8f57c");
+        sparkle(ctx, 24, -124, 5, "#f1c4dd");
+        oval(ctx, -144, -14, 2, 2, 0, "#fde2d6aa");
+        oval(ctx, 143, 6, 2.25, 2.25, 0, "#ece1ffc0");
+        oval(ctx, 62, 99, 2, 2, 0, "#ece1ff8c");
+
+        const bob = Math.sin(seconds * 2.8) * 3.5;
+        drawHand(ctx, 69, -43 - bob * 0.35, -2.37, 1.78);
+        drawMosquito(ctx, -39, 39 + bob, -0.36, 1.86, Math.sin(seconds * 41), kind);
+        ctx.restore();
+      }
+
+      return { handShape, handOutline, drawHand, drawMosquito, drawBackground, drawIntro };
+    })();
+
+    // 게임 상태, 입력, 충돌, 생존 시간을 관리합니다.
+    (() => {
+      const arena = document.querySelector("#arena");
+      const canvas = document.querySelector("#game-canvas");
+      const ctx = canvas.getContext("2d");
+      const backdrop = document.createElement("canvas");
+      const backdropContext = backdrop.getContext("2d");
+
+      // 충돌 검사에는 그림과 같은 손 모양을 사용합니다.
+      const hitContext = document.createElement("canvas").getContext("2d");
+      hitContext.lineJoin = "round";
+
+      const intro = document.querySelector("#intro");
+      const result = document.querySelector("#result");
+      const bugPicker = document.querySelector(".bug-picker");
+      const pauseToggle = document.querySelector("#pause-toggle");
+      const pausePanel = document.querySelector("#pause-panel");
+      const resumeButton = document.querySelector("#resume");
+      const resultTitle = document.querySelector("#result-title");
+      const resultNote = document.querySelector("#result-note");
+      const recordLabel = document.querySelector("#new-best");
+      const clock = document.querySelector("#clock");
+      const bestClock = document.querySelector("#best");
+      const finalClock = document.querySelector("#final-time");
+      const finalBest = document.querySelector("#final-best");
+      const compactIntro = matchMedia("(max-width: 700px) and (min-height: 461px)");
+      const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+      const BEST_KEY = "aeng.best.centiseconds.v1";
+      const STEP_MS = 1000 / 120;
+      const MAX_FRAME_GAP_MS = 1000;
+      const MOSQUITO_SIZE = 0.53;
+      const MOSQUITO_MARGIN = 31;
+      const HAND_EXTENT = 76;
+      const EDGE_POSITIONS = [0.07, 0.25, 0.5, 0.75, 0.93];
+
+      let width = 1;
+      let height = 1;
+      let scale = 1;
+      let frameId = 0;
+      let round = null;
+      let touch = null;
+      let phase = "ready";
+      let best = readBest();
+      let selectedBug = bugPicker.querySelector(":checked").value;
+
+      const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+      const format = centiseconds => (centiseconds / 100).toFixed(2);
+
+      function readBest() {
+        try {
+          const stored = Number(localStorage.getItem(BEST_KEY));
+          return Number.isSafeInteger(stored) && stored >= 0 ? stored : 0;
+        } catch {
+          return 0;
+        }
+      }
+
+      function updateBest(centiseconds) {
+        best = Math.max(best, readBest());
+        const newRecord = centiseconds > best;
+
+        if (newRecord) {
+          best = centiseconds;
+          try {
+            localStorage.setItem(BEST_KEY, String(best));
+          } catch {
+            // 저장소가 제한된 경우 현재 페이지 안에서 기록을 유지합니다.
+          }
+        }
+
+        bestClock.textContent = format(best);
+        return newRecord;
+      }
+
+      function setPhase(next) {
+        phase = next;
+        arena.dataset.state = next;
+        intro.hidden = next !== "ready";
+        result.hidden = next !== "finished";
+        pausePanel.hidden = next !== "paused";
+        pauseToggle.hidden = next !== "playing" && next !== "paused";
+        pauseToggle.setAttribute("aria-expanded", String(next === "paused"));
+        pauseToggle.setAttribute("aria-label", next === "paused" ? "이어하기" : "일시정지");
+      }
+
+      function keepInside(point) {
+        const marginX = Math.min(width / 2, MOSQUITO_MARGIN * scale);
+        const marginY = Math.min(height / 2, MOSQUITO_MARGIN * scale);
+        point.x = clamp(point.x, marginX, width - marginX);
+        point.y = clamp(point.y, marginY, height - marginY);
+      }
+
+      function resize() {
+        const nextWidth = canvas.clientWidth;
+        const nextHeight = canvas.clientHeight;
+        const ratio = Math.min(devicePixelRatio || 1, 2);
+        if (!nextWidth || !nextHeight) return;
+
+        if (round) {
+          const points = [round.player, round.target, ...round.hands];
+          for (const point of points) {
+            point.x *= nextWidth / width;
+            point.y *= nextHeight / height;
+          }
+        }
+
+        width = nextWidth;
+        height = nextHeight;
+        // 화면 면적에 맞춰 캐릭터 크기와 속도를 함께 조정합니다.
+        scale = Math.sqrt(width * height) / 600;
+        canvas.width = backdrop.width = Math.max(1, Math.round(width * ratio));
+        canvas.height = backdrop.height = Math.max(1, Math.round(height * ratio));
+
+        if (round) {
+          keepInside(round.player);
+          keepInside(round.target);
+        }
+
+        prepareBackdrop();
+        draw(performance.now());
+      }
+
+      function prepareBackdrop() {
+        backdropContext.setTransform(backdrop.width / width, 0, 0, backdrop.height / height, 0, 0);
+        Art.drawBackground(backdropContext, width, height, phase === "ready");
+      }
+
+      function startRound() {
+        if (phase === "playing" || document.hidden) return;
+
+        const now = performance.now();
+        const player = { x: width / 2, y: height / 2, angle: -0.38 };
+        round = {
+          start: now,
+          simulated: now,
+          player,
+          target: { x: player.x, y: player.y },
+          hands: [],
+          nextSpawn: 0,
+          bug: selectedBug,
+        };
+
+        clock.textContent = format(0);
+        touch = null;
+        setPhase("playing");
+        canvas.focus({ preventScroll: true });
+        prepareBackdrop();
+        draw(now);
+        queueFrame();
+      }
+
+      function finishRound(reason) {
+        if (phase !== "playing") return;
+
+        const centiseconds = Math.floor((round.simulated - round.start) / 10);
+        const caught = reason === "caught";
+        const newRecord = caught && updateBest(centiseconds);
+        clock.textContent = format(centiseconds);
+        finalClock.textContent = format(centiseconds);
+        finalBest.textContent = format(best);
+        recordLabel.hidden = !newRecord;
+        resultTitle.textContent = caught ? "잡혔어요!" : "게임이 중단됐어요";
+        resultNote.hidden = caught;
+
+        if (!caught) {
+          resultNote.textContent = reason === "hidden"
+            ? "게임 화면을 벗어나 이번 판의 기록이 저장되지 않았어요."
+            : "화면이 오래 멈춰 이번 판의 기록이 저장되지 않았어요.";
+        }
+
+        releaseTouch();
+        setPhase("finished");
+        stopFrame();
+        if (!document.hidden) resultTitle.focus({ preventScroll: true });
+      }
+
+      function releaseTouch() {
+        const pointerId = touch?.id;
+        touch = null;
+        if (pointerId !== undefined && canvas.hasPointerCapture(pointerId)) {
+          canvas.releasePointerCapture(pointerId);
+        }
+      }
+
+      function stopFrame() {
+        if (frameId) {
+          cancelAnimationFrame(frameId);
+          frameId = 0;
+        }
+      }
+
+      function pauseRound() {
+        if (phase !== "playing") return;
+
+        const now = performance.now();
+        advance(now);
+
+        if (phase === "playing") {
+          round.pausedAt = now;
+          releaseTouch();
+          setPhase("paused");
+          stopFrame();
+          resumeButton.focus({ preventScroll: true });
+        }
+
+        draw(now);
+      }
+
+      function resumeRound() {
+        if (phase !== "paused" || document.hidden) return;
+
+        const pauseDuration = performance.now() - round.pausedAt;
+        round.start += pauseDuration;
+        round.simulated += pauseDuration;
+        round.target = { x: round.player.x, y: round.player.y };
+        setPhase("playing");
+        canvas.focus({ preventScroll: true });
+        queueFrame();
+      }
+
+      function returnHome() {
+        if (phase !== "paused" && phase !== "finished") return;
+
+        round = null;
+        clock.textContent = format(0);
+        setPhase("ready");
+        prepareBackdrop();
+        draw(performance.now());
+        document.querySelector("#start").focus({ preventScroll: true });
+        queueFrame();
+      }
+
+      const resultHomeButton = document.createElement("button");
+      resultHomeButton.type = "button";
+      resultHomeButton.className = "action pause-home";
+      resultHomeButton.textContent = "처음 화면";
+      resultHomeButton.addEventListener("click", returnHome);
+      document.querySelector("#restart").after(resultHomeButton);
+
+
+      function spawnHand(elapsed) {
+        const { player, hands } = round;
+        const handSize = SETTINGS.hands.size * scale;
+        const outside = HAND_EXTENT * handSize;
+        const candidates = EDGE_POSITIONS.flatMap(fraction => [
+          { x: width * fraction, y: -outside },
+          { x: width + outside, y: height * fraction },
+          { x: width * fraction, y: height + outside },
+          { x: -outside, y: height * fraction },
+        ]);
+
+        const distanceFromPlayer = point => Math.hypot(point.x - player.x, point.y - player.y);
+        const safe = candidates.filter(point => distanceFromPlayer(point) >= SETTINGS.hands.spawnDistance * scale);
+        if (!safe.length) return;
+
+        const open = safe.filter(point =>
+          hands.every(hand => Math.hypot(point.x - hand.x, point.y - hand.y) > 105 * handSize)
+        );
+        const choices = open.length ? open : safe;
+        const point = choices[Math.floor(Math.random() * choices.length)];
+
+        hands.push({
+          ...point,
+          angle: Math.atan2(player.x - point.x, point.y - player.y),
+          pace: 1 + (Math.random() * 2 - 1) * SETTINGS.hands.speedVariation,
+        });
+        round.nextSpawn = elapsed + SETTINGS.hands.spawnGap;
+      }
+
+      function movePlayer(seconds) {
+        const { player, target } = round;
+        const dx = target.x - player.x;
+        const dy = target.y - player.y;
+        const remaining = Math.hypot(dx, dy);
+        if (remaining < 0.01) return;
+
+        const progress = Math.min(1, SETTINGS.mosquito.speed * scale * seconds / remaining);
+        player.x += dx * progress;
+        player.y += dy * progress;
+
+        const direction = Math.atan2(dy, dx);
+        const turn = Math.atan2(Math.sin(direction - player.angle), Math.cos(direction - player.angle));
+        player.angle += turn * Math.min(1, seconds * 20);
+      }
+
+      function hitsBody(hand, x, y, radius, handSize) {
+        const dx = x - hand.x;
+        const dy = y - hand.y;
+        if (Math.hypot(dx, dy) > HAND_EXTENT * handSize + radius) return false;
+
+        const cos = Math.cos(hand.angle);
+        const sin = Math.sin(hand.angle);
+        const localX = (cos * dx + sin * dy) / handSize;
+        const localY = (-sin * dx + cos * dy) / handSize;
+        hitContext.lineWidth = Art.handOutline + 2 * radius / handSize;
+
+        return hitContext.isPointInPath(Art.handShape, localX, localY)
+          || hitContext.isPointInStroke(Art.handShape, localX, localY);
+      }
+
+      function tick(seconds, elapsed) {
+        const { hands, player } = round;
+        let handCount = 0;
+
+        for (const [time, count] of SETTINGS.hands.countByTime) {
+          if (elapsed < time) break;
+          handCount = count;
+        }
+
+        if (hands.length < handCount && elapsed >= round.nextSpawn) spawnHand(elapsed);
+        movePlayer(seconds);
+
+        const handSize = SETTINGS.hands.size * scale;
+        const handSpeed = SETTINGS.hands.initialSpeed + SETTINGS.hands.speedGain * elapsed;
+        const radius = SETTINGS.mosquito.radius * scale;
+        const headingX = Math.cos(player.angle) * scale;
+        const headingY = Math.sin(player.angle) * scale;
+
+        for (const hand of hands) {
+          const dx = player.x - hand.x;
+          const dy = player.y - hand.y;
+          const remaining = Math.hypot(dx, dy);
+
+          if (remaining > 0) {
+            const distance = Math.min(SETTINGS.hands.maxSpeed, handSpeed * hand.pace) * scale * seconds;
+            const progress = Math.min(1, distance / remaining);
+            hand.x += dx * progress;
+            hand.y += dy * progress;
+            hand.angle = Math.atan2(dx, -dy);
+          }
+
+          if (hitsBody(hand, player.x + 6 * headingX, player.y + 6 * headingY, radius, handSize)
+            || hitsBody(hand, player.x - 13 * headingX, player.y - 13 * headingY, radius * 0.68, handSize)) {
+            finishRound("caught");
+            return;
+          }
+        }
+      }
+
+      function advance(now) {
+        if (now - round.simulated > MAX_FRAME_GAP_MS) {
+          finishRound("stalled");
+          return;
+        }
+
+        // 이동을 짧게 나눠 느린 프레임에서도 충돌을 놓치지 않도록 합니다.
+        while (phase === "playing" && round.simulated < now) {
+          const next = Math.min(now, round.simulated + STEP_MS);
+          const seconds = (next - round.simulated) / 1000;
+          round.simulated = next;
+          tick(seconds, (next - round.start) / 1000);
+        }
+
+        if (phase === "playing") {
+          const time = format(Math.floor((round.simulated - round.start) / 10));
+          if (clock.textContent !== time) clock.textContent = time;
+        }
+      }
+
+      function draw(now) {
+        ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+        ctx.drawImage(backdrop, 0, 0, width, height);
+
+        if (phase === "ready") {
+          Art.drawIntro(ctx, width, height, compactIntro.matches, reduceMotion.matches ? 0 : now / 1000, selectedBug);
+          return;
+        }
+
+        const { player, hands } = round;
+        for (const hand of hands) {
+          Art.drawHand(ctx, hand.x, hand.y, hand.angle, SETTINGS.hands.size * scale);
+        }
+
+        const elapsed = (round.simulated - round.start) / 1000;
+        Art.drawMosquito(
+          ctx, player.x, player.y, player.angle, MOSQUITO_SIZE * scale,
+          reduceMotion.matches ? 0 : Math.sin(elapsed * 60), round.bug
+        );
+      }
+
+      function queueFrame() {
+        if (!frameId && !document.hidden && (phase === "playing" || (phase === "ready" && !reduceMotion.matches))) {
+          frameId = requestAnimationFrame(frame);
+        }
+      }
+
+      function frame() {
+        frameId = 0;
+        const now = performance.now();
+
+        if (phase === "playing") {
+          if (document.hidden) finishRound("hidden");
+          else advance(now);
+        }
+
+        draw(now);
+        queueFrame();
+      }
+
+      function canvasPoint(event, rect) {
+        return {
+          x: (event.clientX - rect.left) * width / rect.width,
+          y: (event.clientY - rect.top) * height / rect.height,
+        };
+      }
+
+      function aim(event, offset = 0, rect = canvas.getBoundingClientRect()) {
+        const point = canvasPoint(event, rect);
+        point.y += offset;
+        keepInside(point);
+        round.target = point;
+      }
+
+      function beginTouch(event) {
+        if (phase !== "playing" || event.pointerType === "mouse" || touch || event.button !== 0) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const finger = canvasPoint(event, rect);
+        const offset = Math.min(SETTINGS.mosquito.touchOffset, height / 4);
+        touch = {
+          id: event.pointerId,
+          // 위쪽 가장자리에서 시작하면 캐릭터를 손가락 아래에 둡니다.
+          offset: finger.y < MOSQUITO_MARGIN * scale + offset ? offset : -offset,
+        };
+        canvas.setPointerCapture(event.pointerId);
+        aim(event, touch.offset, rect);
+      }
+
+      function endTouch(event) {
+        if (event.pointerId === touch?.id) touch = null;
+      }
+
+      function interrupt() {
+        if (phase !== "playing") return;
+        finishRound("hidden");
+        draw(performance.now());
+      }
+
+      document.querySelector("#start").addEventListener("click", startRound);
+      document.querySelector("#restart").addEventListener("click", startRound);
+
+      bugPicker.addEventListener("change", event => {
+        selectedBug = event.target.value;
+        draw(performance.now());
+      });
+
+      pauseToggle.addEventListener("click", () => {
+        if (phase === "paused") resumeRound();
+        else pauseRound();
+      });
+
+      resumeButton.addEventListener("click", resumeRound);
+      document.querySelector("#return-home").addEventListener("click", returnHome);
+
+      canvas.addEventListener("pointerdown", beginTouch);
+      canvas.addEventListener("lostpointercapture", endTouch);
+      window.addEventListener("pointerup", endTouch);
+      window.addEventListener("pointercancel", endTouch);
+      window.addEventListener("pointermove", event => {
+        if (phase !== "playing") return;
+        if (event.pointerType === "mouse" && !touch) aim(event);
+        if (event.pointerId === touch?.id) aim(event, touch.offset);
+      }, { passive: true });
+
+      window.addEventListener("pagehide", interrupt);
+      window.addEventListener("blur", interrupt);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) interrupt();
+        else queueFrame();
+      });
+
+      window.addEventListener("storage", event => {
+        if (event.key !== BEST_KEY) return;
+        best = Math.max(best, readBest());
+        bestClock.textContent = format(best);
+        finalBest.textContent = format(best);
+      });
+
+      new ResizeObserver(resize).observe(canvas);
+      window.addEventListener("resize", resize);
+      compactIntro.addEventListener("change", resize);
+      reduceMotion.addEventListener("change", () => {
+        draw(performance.now());
+        queueFrame();
+      });
+
+      const logo = document.querySelector("#brand-icon").getContext("2d");
+      Art.drawMosquito(logo, 37, 40, -0.43, 0.62, 0);
+      bestClock.textContent = format(best);
+      resize();
+      queueFrame();
+    })();
+  </script>
+</body>
+</html>
