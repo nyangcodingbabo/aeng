@@ -602,7 +602,7 @@
           <p class="intro-description">캐릭터를 움직여 최대한 오래 살아남으세요.</p>
           <fieldset class="bug-picker" aria-label="캐릭터 선택">
   <label><input type="radio" name="bug" value="mosquito" checked><span>모기</span></label>
-  <label><input type="radio" name="bug" value="cat"><span>냥복이</span></label>
+  <label><input type="radio" name="bug" value="cat"><span>개발자:냥복이</span></label>
   <label><input type="radio" name="bug" value="custom" aria-controls="custom-character"><span>내 이미지</span></label>
 </fieldset>
 
@@ -2274,12 +2274,139 @@ const Art = (() => {
       Art.drawHand(ctx, hand.x, hand.y, hand.angle, handSizeForWave(hand.kind), hand.kind);
     }
 
-    const size = appearanceSize * scale / spriteWidths[round.bug];
+    const size = (round.bug === "custom" ? 42 : appearanceSize) * scale / spriteWidths[round.bug];
     Art.drawMosquito(
       ctx, player.x, player.y, player.angle, size,
       reduceMotion.matches ? 0 : Math.sin(elapsed * 60), round.bug
     );
   };
+    // 목숨과 피격 후 무적
+  if (!document.querySelector("#life-hud")) {
+    const maxLives = 3;
+    const shieldTime = 1;
+    const noticeTime = 0.9;
+
+    const lifeHud = document.createElement("div");
+    lifeHud.id = "life-hud";
+    lifeHud.hidden = true;
+    lifeHud.style.cssText =
+      "position:absolute;top:12px;left:12px;z-index:1;display:flex;" +
+      "align-items:center;gap:9px;padding:6px 10px;border:1px solid #655176;" +
+      "border-radius:10px;background:#241c30eb;color:var(--ink);" +
+      "font-size:0.875rem;font-weight:750;pointer-events:none;";
+
+    const lifeCount = document.createElement("span");
+    lifeCount.id = "life-count";
+
+    const lifeNotice = document.createElement("strong");
+    lifeNotice.id = "life-notice";
+    lifeNotice.setAttribute("role", "status");
+    lifeNotice.style.color = "var(--lime)";
+
+    lifeHud.append(lifeCount, lifeNotice);
+    arena.append(lifeHud);
+
+    const elapsedTime = () => (round.simulated - round.start) / 1000;
+    const protectedNow = () =>
+      round && elapsedTime() < (round.invincibleUntil ?? 0);
+
+    const finishGame = finishRound;
+    finishRound = reason => {
+      if (reason === "caught" && phase === "playing") {
+        if (protectedNow()) return;
+
+        round.lives = (round.lives ?? maxLives) - 1;
+        if (round.lives > 0) {
+          const elapsed = elapsedTime();
+          round.invincibleUntil = elapsed + shieldTime;
+          round.noticeUntil = elapsed + noticeTime;
+          return;
+        }
+      }
+      finishGame(reason);
+    };
+
+    const checkBody = hitsBody;
+    hitsBody = (...args) => !protectedNow() && checkBody(...args);
+
+    const checkCharge = chargeHits;
+    chargeHits = (...args) => !protectedNow() && checkCharge(...args);
+
+    const paintCharacter = Art.drawMosquito;
+        lifeCount.style.cssText = "display:flex;gap:7px;font:20px/1 Arial,sans-serif;";
+    lifeCount.setAttribute("role", "img");
+
+    const hearts = Array.from({ length: maxLives }, () => {
+      const heart = document.createElement("span");
+      heart.className = "life-heart";
+      heart.textContent = "♥︎";
+      heart.setAttribute("aria-hidden", "true");
+      lifeCount.append(heart);
+      return heart;
+    });
+
+    lifeNotice.hidden = true;
+    lifeNotice.style.cssText =
+      "position:fixed;z-index:4;transform:translate(-50%,-100%);" +
+      "color:var(--lime);font-size:clamp(14px,3.5vw,18px);font-weight:850;" +
+      "line-height:1.3;white-space:nowrap;text-shadow:0 1px 2px #000,0 0 4px #000;" +
+      "pointer-events:none;";
+    document.body.append(lifeNotice);
+
+    const spriteUnits = { mosquito: 96, cat: 66, custom: 72 };
+    
+
+    Art.drawMosquito = (context, x, y, angle, size, flutter, kind) => {
+      context.save();
+
+      if (context === ctx && (phase === "playing" || phase === "paused") && protectedNow()) {
+        const elapsed = elapsedTime();
+        const t = shieldTime - (round.invincibleUntil - elapsed);
+        context.globalAlpha *= reduceMotion.matches
+          ? 0.72
+          : 0.72 + 0.28 * Math.cos(t * 3 * Math.PI);
+
+        if (elapsed < round.noticeUntil) {
+          const bounds = canvas.getBoundingClientRect();
+          const diameter = size * (spriteUnits[kind] ?? spriteUnits.mosquito);
+          const left = bounds.left + x * bounds.width / width;
+          const bottom = bounds.top + (y - diameter / 2) * bounds.height / height - 8;
+          lifeNotice.style.left = left + "px";
+          lifeNotice.style.top = Math.max(24, bottom) + "px";
+        }
+      }
+
+      paintCharacter(context, x, y, angle, size, flutter, kind);
+      context.restore();
+    };
+
+    const paintGame = draw;
+    draw = now => {
+      paintGame(now);
+
+      const active = phase === "playing" || phase === "paused";
+      lifeHud.hidden = !active;
+      const notice = active && elapsedTime() < (round.noticeUntil ?? 0) ? "무적!" : "";
+
+      if (lifeNotice.textContent !== notice) lifeNotice.textContent = notice;
+      lifeNotice.hidden = !notice;
+      if (!active) return;
+
+      round.lives ??= maxLives;
+      const count = "목숨 " + round.lives + " / " + maxLives;
+      if (lifeCount.getAttribute("aria-label") === count) return;
+
+      lifeCount.setAttribute("aria-label", count);
+      hearts.forEach((heart, index) => {
+        const empty = index >= round.lives;
+        heart.toggleAttribute("data-empty", empty);
+        heart.style.color = empty ? "#000" : "#ff6681";
+        heart.style.webkitTextStroke = empty ? "0.75px #a991bb" : "";
+      });
+    };
+  }
+
+
 
   document.querySelector("#start").addEventListener("click", startRound);
   document.querySelector("#restart").addEventListener("click", startRound);
