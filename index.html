@@ -773,18 +773,61 @@ const CustomCharacter = (() => {
     }
   }
 
+  const cropControls = document.createElement("fieldset");
+  cropControls.style.cssText =
+    "min-width:0; margin:8px 0 0; padding:0; border:0; font:inherit; font-size:0.875rem;";
+
+  cropControls.innerHTML = `
+    <legend>이미지 맞추기</legend>
+    <label>확대 <input data-crop="zoom" type="range" min="1" max="3" step="0.05" value="1"></label>
+    <label>가로 위치 <input data-crop="x" type="range" min="-100" max="100" value="0"></label>
+    <label>세로 위치 <input data-crop="y" type="range" min="-100" max="100" value="0"></label>
+  `;
+
+  for (const label of cropControls.querySelectorAll("label")) {
+    label.style.cssText =
+      "display:grid; grid-template-columns:4.5em minmax(0,1fr); align-items:center; min-height:32px;";
+    label.querySelector("input").style.cssText =
+      "width:100%; min-width:0; margin:0; accent-color:var(--lime);";
+  }
+
+  panel.querySelector(".custom-panel-copy").append(cropControls);
+  preview.style.borderRadius = "50%";
+
+  const zoom = cropControls.querySelector('[data-crop="zoom"]');
+  const panX = cropControls.querySelector('[data-crop="x"]');
+  const panY = cropControls.querySelector('[data-crop="y"]');
+
   function draw(ctx, x, y, maxSide, angle = 0) {
     if (!sprite) return false;
 
-    const ratio = maxSide / Math.max(sprite.width, sprite.height);
-    const width = sprite.width * ratio;
-    const height = sprite.height * ratio;
+    const scale = maxSide / Math.min(sprite.width, sprite.height) * Number(zoom.value);
+    const width = sprite.width * scale;
+    const height = sprite.height * scale;
+    const offsetX = (width - maxSide) * Number(panX.value) / 200;
+    const offsetY = (height - maxSide) * Number(panY.value) / 200;
+
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);
-    ctx.drawImage(sprite.canvas, -width / 2, -height / 2, width, height);
+    ctx.beginPath();
+    ctx.arc(0, 0, maxSide / 2, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(sprite.canvas, -width / 2 + offsetX, -height / 2 + offsetY, width, height);
     ctx.restore();
     return true;
+  }
+
+  function updateCropPreview() {
+    previewContext.clearRect(0, 0, preview.width, preview.height);
+    cropControls.hidden = !sprite;
+    draw(previewContext, preview.width / 2, preview.height / 2, preview.width - 12);
+    redraw();
+  }
+
+  function resetCropControls() {
+    zoom.value = "1";
+    panX.value = panY.value = "0";
   }
 
   function reset() {
@@ -793,19 +836,30 @@ const CustomCharacter = (() => {
     sprite = null;
     busy = false;
     input.value = "";
+    resetCropControls();
     previewContext.clearRect(0, 0, preview.width, preview.height);
-    preview.hidden = true;
+    preview.hidden = cropControls.hidden = true;
     setStatus(DEFAULT_STATUS);
     if (customRadio.checked) defaultRadio.checked = true;
     syncControls();
   }
 
-  input.addEventListener("change", () => {
+  input.addEventListener("change", async () => {
     const file = input.files[0];
     input.value = "";
-    if (file) load(file);
+    if (!file) return;
+
+    const previous = sprite;
+    const request = version + 1;
+    await load(file);
+
+    if (version === request && sprite && sprite !== previous) {
+      resetCropControls();
+      updateCropPreview();
+    }
   });
 
+  cropControls.addEventListener("input", updateCropPreview);
   picker.addEventListener("change", syncControls);
   window.addEventListener("pagehide", reset);
   window.addEventListener("pageshow", () => {
@@ -1940,6 +1994,292 @@ const Art = (() => {
       point.y = clamp(point.y, marginY, height - marginY);
     };
   }
+  // 손 추가 시간표와 캐릭터 크기
+  const waves = [
+    [0, "basic"],
+    [10, "basic"],
+    [20, "charge"], [20, "basic"],
+    [30, "slam"],
+    [40, "charge"],
+    [50, "slam"], [50, "basic"],
+  ];
+
+  const chaseSpeed = 112;
+  const appearanceSize = SETTINGS.playerAppearance?.size ?? 96;
+  const spriteWidths = { mosquito: 96, cat: 66, custom: 72 };
+
+  const specials = {
+    charge: SETTINGS.special.charge,
+    slam: {
+      ...SETTINGS.special.slam,
+      firstDelay: SETTINGS.special.slam.firstDelay ?? 1.1,
+      interval: 7.5,
+      returnTime: 0.55,
+      triggerRange: 260,
+    },
+  };
+
+  function handSizeForWave(kind) {
+    return SETTINGS.hands.size * (SETTINGS.hands.sizeScale?.[kind] ?? 0.7) * scale;
+  }
+
+  keepInside = point => {
+    const margin = Math.max(62, appearanceSize / 2) * scale;
+    const marginX = Math.min(width / 2, margin);
+    const marginY = Math.min(height / 2, margin);
+    point.x = clamp(point.x, marginX, width - marginX);
+    point.y = clamp(point.y, marginY, height - marginY);
+  };
+
+  const spawnOriginalHand = spawnHand;
+  spawnHand = (kind, elapsed) => {
+    const hand = spawnOriginalHand(kind);
+    if (hand) hand.readyAt = elapsed + (specials[kind]?.firstDelay ?? Infinity);
+    return hand;
+  };
+
+  function spawnWaves(elapsed) {
+    round.nextWave ??= 0;
+    round.nextBasicAt ??= 60;
+
+    while (round.nextWave < waves.length) {
+      const [time, kind] = waves[round.nextWave];
+      if (elapsed < time || !spawnHand(kind, elapsed)) return;
+      round.nextWave++;
+    }
+
+    while (elapsed >= round.nextBasicAt) {
+      if (!spawnHand("basic", elapsed)) return;
+      round.nextBasicAt += 10;
+    }
+  }
+
+  beginSpecial = function (elapsed) {
+    if (round.attack || elapsed < round.specialReadyAt) return;
+
+    const { charge, slam } = specials;
+    const { player, hands } = round;
+    let attacker = null;
+    let targetDistance = 0;
+
+    // 조건을 만족하는 손 중 가장 오래 기다린 손이 공격합니다.
+    for (const hand of hands) {
+      if (elapsed < hand.readyAt || (attacker && hand.readyAt >= attacker.readyAt)) continue;
+      if (hand.x < 0 || hand.x > width || hand.y < 0 || hand.y > height) continue;
+
+      const distance = Math.hypot(player.x - hand.x, player.y - hand.y);
+      if (hand.kind === "charge" && distance < charge.minTargetDistance * scale) continue;
+      if (hand.kind === "slam" && distance > slam.triggerRange * scale) continue;
+
+      attacker = hand;
+      targetDistance = distance;
+    }
+
+    if (!attacker) return;
+
+    if (attacker.kind === "slam") {
+      const impactAt = elapsed + slam.windup;
+      round.attack = {
+        kind: "slam",
+        hand: attacker,
+        x: player.x,
+        y: player.y,
+        homeX: attacker.x / width,
+        homeY: attacker.y / height,
+        radius: slam.radius * (SETTINGS.hands.sizeScale?.slam ?? 0.7) * scale,
+        startedAt: elapsed,
+        fallAt: impactAt - slam.fallTime,
+        impactAt,
+        endAt: impactAt + slam.returnTime,
+        impacted: false,
+      };
+      return;
+    }
+
+    const dx = player.x - attacker.x;
+    const dy = player.y - attacker.y;
+    const handSize = handSizeForWave("charge");
+    const distance = Math.min(
+      charge.maxDistance * scale,
+      targetDistance + charge.overshoot * scale
+    );
+    const speed = charge.speed * scale;
+    const launchAt = elapsed + charge.windup;
+    const angle = Math.atan2(dx, -dy);
+    attacker.angle = angle;
+
+    round.attack = {
+      kind: "charge",
+      hand: attacker,
+      x: attacker.x,
+      y: attacker.y,
+      angle,
+      directionX: dx / targetDistance,
+      directionY: dy / targetDistance,
+      halfWidth: charge.halfWidth * handSize,
+      front: charge.front * handSize,
+      back: charge.back * handSize,
+      startedAt: elapsed,
+      launchAt,
+      endAt: launchAt + distance / speed,
+      speed,
+      distance,
+    };
+  };
+
+  function positionSlamHand(attack, elapsed) {
+    const { hand, x, y, startedAt, fallAt, impactAt, endAt } = attack;
+    const homeX = attack.homeX * width;
+    const homeY = attack.homeY * height;
+    const above = -HAND_EXTENT * handSizeForWave("slam");
+
+    if (elapsed < fallAt) {
+      const t = clamp((elapsed - startedAt) / (fallAt - startedAt), 0, 1);
+      hand.x = homeX + (x - homeX) * t;
+      hand.y = homeY + (above - homeY) * t;
+    } else if (elapsed < impactAt) {
+      const t = (elapsed - fallAt) / (impactAt - fallAt);
+      hand.x = x;
+      hand.y = above + (y - above) * t ** 2;
+      hand.angle = Math.PI;
+    } else {
+      const t = clamp((elapsed - impactAt) / (endAt - impactAt), 0, 1);
+      hand.x = x + (homeX - x) * t;
+      hand.y = y + (homeY - y) * t;
+      hand.angle = Math.atan2(homeX - x, y - homeY);
+    }
+  }
+
+  updateSpecial = function (elapsed, seconds, previousX, previousY) {
+    const { attack, player } = round;
+    if (!attack) return;
+
+    const previousTime = elapsed - seconds;
+    const playerAt = time => {
+      const fraction = clamp((time - previousTime) / seconds, 0, 1);
+      return {
+        x: previousX + (player.x - previousX) * fraction,
+        y: previousY + (player.y - previousY) * fraction,
+      };
+    };
+
+    if (attack.kind === "slam") {
+      positionSlamHand(attack, elapsed);
+      if (elapsed < attack.impactAt) return;
+
+      if (!attack.impacted) {
+        attack.impacted = true;
+        const point = playerAt(attack.impactAt);
+        if (Math.hypot(point.x - attack.x, point.y - attack.y) <= attack.radius) {
+          finishRound("caught");
+          return;
+        }
+      }
+    } else {
+      if (elapsed < attack.launchAt) return;
+
+      const fromTime = Math.max(attack.launchAt, previousTime);
+      const toTime = Math.min(attack.endAt, elapsed);
+      const from = playerAt(fromTime);
+      const to = playerAt(toTime);
+      positionChargeHand(attack, toTime);
+
+      if (chargeHits(
+        attack,
+        chargePoint(attack, from.x, from.y, fromTime),
+        chargePoint(attack, to.x, to.y, toTime)
+      )) {
+        finishRound("caught");
+        return;
+      }
+    }
+
+    if (elapsed < attack.endAt) return;
+    attack.hand.readyAt = attack.endAt + specials[attack.kind].interval;
+    round.attack = null;
+    round.specialReadyAt = elapsed + SETTINGS.special.recovery;
+  };
+
+  tick = function (seconds, elapsed) {
+    const { hands, player } = round;
+    spawnWaves(elapsed);
+
+    const previousX = player.x;
+    const previousY = player.y;
+    movePlayer(seconds);
+
+    const radius = SETTINGS.mosquito.radius * scale;
+    const headingX = Math.cos(player.angle) * scale;
+    const headingY = Math.sin(player.angle) * scale;
+
+    for (const hand of hands) {
+      if (hand === round.attack?.hand) continue;
+
+      const handSize = handSizeForWave(hand.kind);
+      const dx = player.x - hand.x;
+      const dy = player.y - hand.y;
+      const remaining = Math.hypot(dx, dy);
+
+      if (remaining > 0) {
+        const distance = chaseSpeed * hand.pace * scale * seconds;
+        const progress = Math.min(1, distance / remaining);
+        hand.x += dx * progress;
+        hand.y += dy * progress;
+        hand.angle = Math.atan2(dx, -dy);
+      }
+
+      if (
+        hitsBody(hand, player.x + 6 * headingX, player.y + 6 * headingY, radius, handSize)
+        || hitsBody(hand, player.x - 13 * headingX, player.y - 13 * headingY, radius * 0.68, handSize)
+      ) {
+        finishRound("caught");
+        return;
+      }
+    }
+
+    updateSpecial(elapsed, seconds, previousX, previousY);
+    if (phase === "playing") beginSpecial(elapsed);
+  };
+
+  draw = function (now) {
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+    ctx.drawImage(backdrop, 0, 0, width, height);
+
+    if (phase === "ready") {
+      Art.drawIntro(
+        ctx, width, height, compactIntro.matches,
+        reduceMotion.matches ? 0 : now / 1000, selectedBug()
+      );
+      return;
+    }
+
+    const { player, hands } = round;
+    const elapsed = (round.simulated - round.start) / 1000;
+    const attack = phase === "finished" ? null : round.attack;
+    if (attack?.kind === "slam") positionSlamHand(attack, elapsed);
+
+    if (attack?.kind === "charge") {
+      const progress = clamp(
+        (elapsed - attack.startedAt) / (attack.launchAt - attack.startedAt), 0, 1
+      );
+      Art.drawChargeWarning(ctx, attack, progress);
+    } else if (attack?.kind === "slam" && !attack.impacted) {
+      const progress = clamp(
+        (elapsed - attack.startedAt) / (attack.impactAt - attack.startedAt), 0, 1
+      );
+      Art.drawSlamWarning(ctx, attack, progress);
+    }
+
+    for (const hand of hands) {
+      Art.drawHand(ctx, hand.x, hand.y, hand.angle, handSizeForWave(hand.kind), hand.kind);
+    }
+
+    const size = appearanceSize * scale / spriteWidths[round.bug];
+    Art.drawMosquito(
+      ctx, player.x, player.y, player.angle, size,
+      reduceMotion.matches ? 0 : Math.sin(elapsed * 60), round.bug
+    );
+  };
 
   document.querySelector("#start").addEventListener("click", startRound);
   document.querySelector("#restart").addEventListener("click", startRound);
