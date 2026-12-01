@@ -482,6 +482,81 @@
       .control-divider { order: 0; }
       .control-mouse { order: 1; }
     }
+    .bug-picker input[value="cat"] + span::before { background: #f3f1f8; }
+.bug-picker input[value="custom"] + span::before { background: #addef2; }
+
+.custom-panel {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 340px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid #655176;
+  border-radius: 10px;
+  background: #241c30;
+  text-align: left;
+}
+
+#custom-preview {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 7px;
+  background: #352944;
+}
+
+.custom-panel-copy { min-width: 0; position: relative; }
+
+.image-file {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+.image-choice {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #80719c;
+  border-radius: 7px;
+  background: #39304c;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.image-file:focus-visible + .image-choice {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+#image-status, #image-rights {
+  margin-top: 5px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+#image-status { color: var(--ink); }
+#image-status[data-error] { color: #ffb9c5; }
+#image-rights { color: var(--muted); word-break: keep-all; }
+.action:disabled { opacity: 0.5; cursor: default; transform: none; }
+
+@media (max-width: 700px) and (min-height: 461px) {
+  .custom-panel { margin-inline: auto; }
+  .intro:has(.custom-panel:not([hidden])) { row-gap: 8px; }
+  .intro:has(.custom-panel:not([hidden])) .intro-description { word-break: keep-all; }
+}
+
+@media (max-height: 460px) {
+  .game:has(.arena[data-state="ready"] .custom-panel:not([hidden])) {
+    grid-template-rows: auto minmax(325px, 1fr) auto;
+  }
+}
   </style>
 </head>
 
@@ -526,10 +601,23 @@
           <p class="intro-lead">손바닥이 쫓아온다!</p>
           <p class="intro-description">캐릭터를 움직여 최대한 오래 살아남으세요.</p>
           <fieldset class="bug-picker" aria-label="캐릭터 선택">
-            <label><input type="radio" name="bug" value="mosquito" checked><span>모기</span></label>
-            <label><input type="radio" name="bug" value="fly"><span>파리</span></label>
-            <label><input type="radio" name="bug" value="gnat"><span>날파리</span></label>
-          </fieldset>
+  <label><input type="radio" name="bug" value="mosquito" checked><span>기본 모기</span></label>
+  <label><input type="radio" name="bug" value="cat"><span>고양이</span></label>
+  <label><input type="radio" name="bug" value="custom" aria-controls="custom-character"><span>내 이미지</span></label>
+</fieldset>
+
+<div class="custom-panel" id="custom-character" hidden>
+  <canvas id="custom-preview" width="96" height="96" role="img"
+    aria-label="내 캐릭터 미리보기" hidden></canvas>
+  <div class="custom-panel-copy">
+    <input class="image-file" id="custom-file" type="file"
+      accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+      aria-describedby="image-status image-rights" autocomplete="off">
+    <label class="image-choice" for="custom-file">이미지 선택</label>
+    <p id="image-status" role="status">PNG, JPG, WEBP · 최대 5MB</p>
+    <p id="image-rights">사용 권한이 있는 이미지를 선택하세요. 다른 사람이 찍힌 사진은 당사자의 동의를 받아 주세요.</p>
+  </div>
+</div>
         </div>
 
         <button class="action" id="start" type="button">
@@ -577,7 +665,159 @@
       <span class="control control-touch"><span class="touch-icon" aria-hidden="true"></span>터치 후 드래그</span>
     </footer>
   </main>
+<script>
+"use strict";
 
+const CustomCharacter = (() => {
+  const MAX_BYTES = 5 * 1024 * 1024;
+  const SPRITE_PIXELS = 256;
+  const DEFAULT_STATUS = "PNG, JPG, WEBP · 최대 5MB";
+  const picker = document.querySelector(".bug-picker");
+  const defaultRadio = picker.querySelector('[value="mosquito"]');
+  const customRadio = picker.querySelector('[value="custom"]');
+  const panel = document.querySelector("#custom-character");
+  const input = document.querySelector("#custom-file");
+  const start = document.querySelector("#start");
+  const status = document.querySelector("#image-status");
+  const preview = document.querySelector("#custom-preview");
+  const previewContext = preview.getContext("2d");
+
+  let sprite = null;
+  let busy = false;
+  let version = 0;
+  let pendingUrl = null;
+  let redraw = () => {};
+
+  function ready() {
+    return sprite !== null && !busy;
+  }
+
+  function syncControls() {
+    panel.hidden = !customRadio.checked;
+    start.disabled = customRadio.checked && !ready();
+  }
+
+  function setStatus(message, error = false) {
+    status.textContent = message;
+    status.toggleAttribute("data-error", error);
+  }
+
+  function releaseUrl() {
+    if (!pendingUrl) return;
+    URL.revokeObjectURL(pendingUrl);
+    pendingUrl = null;
+  }
+
+  async function detectImageType(file) {
+    const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+    const matches = (signature, offset = 0) =>
+      signature.every((byte, i) => byte === bytes[offset + i]);
+
+    if (matches([137, 80, 78, 71, 13, 10, 26, 10])) return "image/png";
+    if (matches([255, 216, 255])) return "image/jpeg";
+    if (matches([82, 73, 70, 70]) && matches([87, 69, 66, 80], 8)) {
+      return "image/webp";
+    }
+
+    throw Error("PNG, JPG, WEBP 이미지만 선택할 수 있어요.");
+  }
+
+  async function load(file) {
+    const current = ++version;
+    releaseUrl();
+    busy = true;
+    syncControls();
+    setStatus("이미지를 확인하고 있어요.");
+
+    try {
+      if (file.size > MAX_BYTES) throw Error("5MB 이하의 이미지를 선택해 주세요.");
+      const mime = await detectImageType(file);
+      if (current !== version) return;
+
+      // 브라우저 안에서만 임시 주소를 만들고 이미지를 읽습니다.
+      pendingUrl = URL.createObjectURL(new Blob([file], { type: mime }));
+      const image = new Image();
+      image.src = pendingUrl;
+
+      try {
+        await image.decode();
+      } catch {
+        throw Error("이미지를 열 수 없어요. 다른 파일을 선택해 주세요.");
+      }
+
+      if (current !== version) return;
+
+      const ratio = Math.min(1, SPRITE_PIXELS / Math.max(image.naturalWidth, image.naturalHeight));
+      const nextSprite = document.createElement("canvas");
+      nextSprite.width = Math.max(1, Math.round(image.naturalWidth * ratio));
+      nextSprite.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+      nextSprite.getContext("2d").drawImage(image, 0, 0, nextSprite.width, nextSprite.height);
+      sprite = { canvas: nextSprite, width: image.naturalWidth, height: image.naturalHeight };
+
+      previewContext.clearRect(0, 0, preview.width, preview.height);
+      draw(previewContext, preview.width / 2, preview.height / 2, preview.width - 12);
+      preview.hidden = false;
+      setStatus(file.name);
+    } catch (error) {
+      if (current === version) {
+        const message = error.message || "이미지를 불러올 수 없어요.";
+        setStatus(sprite ? message + " 이전 이미지를 사용해요." : message, true);
+      }
+    } finally {
+      if (current === version) {
+        releaseUrl();
+        busy = false;
+        syncControls();
+        redraw();
+      }
+    }
+  }
+
+  function draw(ctx, x, y, maxSide, angle = 0) {
+    if (!sprite) return false;
+
+    const ratio = maxSide / Math.max(sprite.width, sprite.height);
+    const width = sprite.width * ratio;
+    const height = sprite.height * ratio;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.drawImage(sprite.canvas, -width / 2, -height / 2, width, height);
+    ctx.restore();
+    return true;
+  }
+
+  function reset() {
+    ++version;
+    releaseUrl();
+    sprite = null;
+    busy = false;
+    input.value = "";
+    previewContext.clearRect(0, 0, preview.width, preview.height);
+    preview.hidden = true;
+    setStatus(DEFAULT_STATUS);
+    if (customRadio.checked) defaultRadio.checked = true;
+    syncControls();
+  }
+
+  input.addEventListener("change", () => {
+    const file = input.files[0];
+    input.value = "";
+    if (file) load(file);
+  });
+
+  picker.addEventListener("change", syncControls);
+  window.addEventListener("pagehide", reset);
+  window.addEventListener("pageshow", () => {
+    if (customRadio.checked && !sprite) defaultRadio.checked = true;
+    syncControls();
+    redraw();
+  });
+
+  reset();
+  return { ready, draw, onChange(callback) { redraw = callback; } };
+})();
+</script>
 <script>
 "use strict";
 
@@ -803,7 +1043,65 @@ const Art = (() => {
     ctx.restore();
   }
 
+   const suitCatLayers = [
+    ["M 272 467 C 239 523 237 592 253 653 C 276 720 348 739 417 727 C 474 744 540 735 613 717 C 695 695 738 627 737 533 C 737 440 694 390 624 363 Z", "#464646", 12],
+    ["M 716 428 C 767 485 780 580 750 646 C 730 695 685 727 643 728 C 610 731 590 715 602 689 C 612 664 637 662 671 654 C 717 601 735 503 716 428 Z", "#fff", 11],
+    ["M 300 505 L 298 565 L 336 579 L 323 608 L 415 667 L 533 611 L 523 579 L 568 568 L 571 509 L 453 529 Z", "#383838", 9],
+    ["M 333 529 L 373 592 L 418 546 L 473 590 L 526 528 L 440 518 Z", "#fff", 8],
+    ["M 396 563 L 419 543 L 445 566 L 433 587 L 449 632 L 425 660 L 405 638 L 410 586 Z", "#303030", 8],
+    ["M 365 592 L 377 595 L 382 590 L 391 593 L 396 586 L 407 589 L 416 584 L 470 755 L 457 754 L 451 764 L 443 760 L 433 772 L 423 777 Z", "#e76e56", 8],
+    ["M 362 655 C 344 665 337 693 337 726 C 372 739 409 733 415 708 C 421 683 388 660 362 655 Z", "#fff", 10],
+    ["M 473 656 C 490 671 499 700 498 733 C 460 740 429 729 421 708 C 413 686 442 666 473 656 Z", "#fff", 10],
+    ["M 275 311 C 271 249 291 213 320 233 C 334 240 349 251 364 264 C 407 249 453 248 497 263 C 524 227 552 213 567 233 C 583 252 587 278 587 306 C 615 339 635 376 631 419 C 626 504 544 536 445 540 C 338 545 253 524 233 459 C 215 401 232 355 275 311 Z", "#fff", 13],
+  ].map(([path, fill, width]) => ({ path: new Path2D(path), fill, width }));
+
+  const suitCatLines = [
+    ["M 309 255 Q 324 255 332 277 Q 321 280 312 288 M 551 253 Q 535 251 526 276 Q 543 283 552 291", "#141414", 8],
+    ["M 192 403 Q 229 402 257 412 M 197 431 Q 225 426 252 427 M 205 462 Q 228 449 257 442 M 555 418 Q 582 411 608 412 M 558 433 Q 584 431 600 438 M 553 448 Q 579 457 594 464", "#141414", 8],
+    ["M 412 420 L 412 442 Q 392 464 376 443 M 412 442 Q 437 465 458 441", "#141414", 7],
+    ["M 333 639 Q 363 649 387 663 M 456 664 Q 488 652 517 639 M 359 726 Q 362 689 378 665 M 480 733 Q 479 685 457 665 M 671 654 Q 698 648 714 625", "#161616", 8],
+    ["M 377 613 L 407 604 M 393 627 L 414 619 M 402 624 L 409 642 M 413 647 L 426 641 Q 432 652 420 653 L 432 660 M 427 670 L 444 663", "#49221f", 5],
+  ].map(([path, color, width]) => ({ path: new Path2D(path), color, width }));
+
+  function drawSuitCat(ctx, x, y, size, flutter) {
+    ctx.save();
+    ctx.translate(x, y + flutter * size * 0.7);
+    ctx.scale(size * 0.11, size * 0.11);
+    ctx.translate(-479, -500);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#141414";
+
+    for (const layer of suitCatLayers) {
+      ctx.fillStyle = layer.fill;
+      ctx.fill(layer.path);
+      ctx.lineWidth = layer.width;
+      ctx.stroke(layer.path);
+    }
+
+    for (const line of suitCatLines) {
+      ctx.strokeStyle = line.color;
+      ctx.lineWidth = line.width;
+      ctx.stroke(line.path);
+    }
+
+    for (const eye of [333, 492]) {
+      oval(ctx, eye, 383, 45, 46, 0, "#fff", "#141414", 7);
+      oval(ctx, eye + 1, 383, 27, 27, 0, "#101010");
+      oval(ctx, eye - 8, 373, 8, 8, 0, "#fff");
+    }
+
+    oval(ctx, 412, 416, 13, 7.5, 0, "#141414");
+    ctx.restore();
+  }
+
   function drawMosquito(ctx, x, y, angle, size, flutter, kind = "mosquito") {
+        if (kind === "custom" && CustomCharacter.draw(ctx, x, y, size * 72, angle)) return;
+    if (kind === "cat") {
+      drawSuitCat(ctx, x, y, size, flutter);
+      return;
+    }
+  
     const bug = bugStyles[kind] ?? bugStyles.mosquito;
     const { outline } = bug;
     ctx.save();
@@ -890,6 +1188,7 @@ const Art = (() => {
   }
 
   function drawIntro(ctx, width, height, stacked, seconds, kind) {
+        if (stacked && kind === "custom") return;
     const size = stacked
       ? Math.min(width / 365, height / 690, 1.5)
       : Math.min(width / 830, height / 475, 1.62);
@@ -974,7 +1273,7 @@ const Art = (() => {
   let touch = null;
   let phase = "ready";
   let best = readBest();
-  let selectedBug = bugPicker.querySelector(":checked").value;
+    const selectedBug = () => bugPicker.querySelector(":checked").value;
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const format = centiseconds => (centiseconds / 100).toFixed(2);
@@ -1075,8 +1374,11 @@ const Art = (() => {
     Art.drawBackground(backdropContext, width, height, phase === "ready");
   }
 
-  function startRound() {
+    function startRound() {
     if (phase === "playing" || document.hidden) return;
+
+    const bug = selectedBug();
+    if (bug === "custom" && !CustomCharacter.ready()) return;
 
     const now = performance.now();
     const player = { x: width / 2, y: height / 2, angle: -0.38 };
@@ -1092,7 +1394,7 @@ const Art = (() => {
       slamReadyAt: SETTINGS.special.slam.startAt,
       specialReadyAt: 0,
       attack: null,
-      bug: selectedBug,
+      bug,
     };
 
     clock.textContent = format(0);
@@ -1485,7 +1787,7 @@ const Art = (() => {
     ctx.drawImage(backdrop, 0, 0, width, height);
 
     if (phase === "ready") {
-      Art.drawIntro(ctx, width, height, compactIntro.matches, reduceMotion.matches ? 0 : now / 1000, selectedBug);
+      Art.drawIntro(ctx, width, height, compactIntro.matches, reduceMotion.matches ? 0 : now / 1000, selectedBug());
       return;
     }
 
@@ -1515,10 +1817,15 @@ const Art = (() => {
       }
     }
 
-    Art.drawMosquito(
-      ctx, player.x, player.y, player.angle, MOSQUITO_SIZE * scale,
-      reduceMotion.matches ? 0 : Math.sin(elapsed * 60), round.bug
-    );
+  Art.drawMosquito(
+  ctx,
+  player.x,
+  player.y,
+  player.angle,
+  MOSQUITO_SIZE * scale,
+  reduceMotion.matches ? 0 : Math.sin(elapsed * 60),
+  round.bug
+);
   }
 
   function queueFrame() {
@@ -1582,10 +1889,8 @@ const Art = (() => {
   document.querySelector("#start").addEventListener("click", startRound);
   document.querySelector("#restart").addEventListener("click", startRound);
 
-  bugPicker.addEventListener("change", event => {
-    selectedBug = event.target.value;
-    draw(performance.now());
-  });
+  bugPicker.addEventListener("change", () => draw(performance.now()));
+  CustomCharacter.onChange(() => draw(performance.now()));
 
   pauseToggle.addEventListener("click", () => {
     if (phase === "paused") resumeRound();
