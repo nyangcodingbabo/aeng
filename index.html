@@ -1885,6 +1885,61 @@ const Art = (() => {
     finishRound("hidden");
     draw(performance.now());
   }
+  // 플레이 화면 크기 설정. 1은 기존 크기입니다.
+  if (!SETTINGS.characterSizeScale) {
+    SETTINGS.characterSizeScale = { mosquito: 2, custom: 2, cat: 1 };
+    SETTINGS.hands.sizeScale = { basic: 0.7, charge: 0.7, slam: 0.7 };
+
+    const characterScale = kind => SETTINGS.characterSizeScale[kind] ?? 1;
+    const handScale = kind => SETTINGS.hands.sizeScale[kind] ?? 1;
+
+    const drawPlayer = Art.drawMosquito;
+    Art.drawMosquito = (context, x, y, angle, size, flutter, kind) => {
+      const factor = context === ctx && phase !== "ready" ? characterScale(kind) : 1;
+      drawPlayer(context, x, y, angle, size * factor, flutter, kind);
+    };
+
+    const drawHand = Art.drawHand;
+    Art.drawHand = (context, x, y, angle, size, kind = "basic") => {
+      const factor = context === ctx && phase !== "ready" ? handScale(kind) : 1;
+      drawHand(context, x, y, angle, size * factor, kind);
+    };
+
+    const checkHandCollision = hitsBody;
+    hitsBody = (hand, x, y, radius, size) =>
+      checkHandCollision(hand, x, y, radius, size * handScale(hand.kind));
+
+    const startSpecial = beginSpecial;
+    beginSpecial = elapsed => {
+      if (round.attack) return;
+
+      startSpecial(elapsed);
+      const attack = round.attack;
+      if (!attack) return;
+
+      const factor = handScale(attack.kind);
+      if (attack.kind === "charge") {
+        attack.halfWidth *= factor;
+        attack.front *= factor;
+        attack.back *= factor;
+      } else {
+        attack.radius *= factor;
+      }
+    };
+
+    // 회전한 이미지도 화면 끝에서 잘리지 않도록 여백을 둡니다.
+    keepInside = point => {
+      const kind = round.bug;
+      const spriteMargin = kind === "custom"
+        ? MOSQUITO_SIZE * 72 * Math.SQRT1_2
+        : MOSQUITO_MARGIN;
+      const margin = Math.max(MOSQUITO_MARGIN, spriteMargin * characterScale(kind)) * scale;
+      const marginX = Math.min(width / 2, margin);
+      const marginY = Math.min(height / 2, margin);
+      point.x = clamp(point.x, marginX, width - marginX);
+      point.y = clamp(point.y, marginY, height - marginY);
+    };
+  }
 
   document.querySelector("#start").addEventListener("click", startRound);
   document.querySelector("#restart").addEventListener("click", startRound);
