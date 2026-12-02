@@ -2006,7 +2006,7 @@ const Art = (() => {
 
   const chaseSpeed = 112;
   const appearanceSize = SETTINGS.playerAppearance?.size ?? 96;
-  const spriteWidths = { mosquito: 66, cat: 66, custom: 72 };
+  const spriteWidths = { mosquito: 96, cat: 66, custom: 72 };
 
   const specials = {
     charge: SETTINGS.special.charge,
@@ -2274,7 +2274,7 @@ const Art = (() => {
       Art.drawHand(ctx, hand.x, hand.y, hand.angle, handSizeForWave(hand.kind), hand.kind);
     }
 
-    const size = (round.bug === "custom" ? 42 : appearanceSize) * scale / spriteWidths[round.bug];
+    const size = ({ mosquito: 60, custom: 42 }[round.bug] ?? appearanceSize) * scale / spriteWidths[round.bug];
     Art.drawMosquito(
       ctx, player.x, player.y, player.angle, size,
       reduceMotion.matches ? 0 : Math.sin(elapsed * 60), round.bug
@@ -2353,7 +2353,7 @@ const Art = (() => {
       "pointer-events:none;";
     document.body.append(lifeNotice);
 
-    const spriteUnits = { mosquito: 66, cat: 66, custom: 72 };
+    const spriteUnits = { mosquito: 96, cat: 66, custom: 72 };
     
 
     Art.drawMosquito = (context, x, y, angle, size, flutter, kind) => {
